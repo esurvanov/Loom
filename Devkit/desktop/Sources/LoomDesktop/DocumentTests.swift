@@ -30,7 +30,7 @@ enum DesktopDocumentTests {
         let document = try Screen.compile(screen, prelude: prelude, registry: registry)
         var scenario = try LoomScenarioFile.load(beside: screen).resolve(options.scenario)
         try LoomTestState.validateWidth(width)
-        if let width { scenario.width = width }
+        scenario.width = width ?? scenario.width
         return (document, registry, scenario, options)
     }
 
@@ -55,37 +55,53 @@ enum DesktopDocumentTests {
         }
     }
 
+    private static func capture(_ file: URL, _ width: Float, _ height: Float, _ scale: Float) -> Bool {
+        loom_host_capture(file.path, width, height, scale, { w, h, s, t in DesktopDocumentTests.renderFrame?(w, h, s, t) },
+                          { _, _, _, _, _, _ in }, { _, _, _, _, _ in }, { _, _, _ in }, { _ in false })
+    }
+
     static func drive(_ file: URL, options: Options) throws {
-        try withHost(scale: options.scale) {
+        let finished = try withHost(scale: options.scale) {
             let prepared = try prepare(file, options: options)
-            let scenario = try LoomScreenDriver.open(prepared.scenario)
-            let session = try DesktopTestScreen(prepared.document, registry: prepared.registry, scenario: scenario, options: options)
+            let (scenario, moves) = try LoomScreenDriver.open(prepared.scenario)
+            let session = try DesktopTestScreen(prepared.document, registry: prepared.registry, scenario: scenario, options: options, moves: moves)
             let screen = session.screen
-            try LoomScreenDriver.run(session, inspect: { screen.elementInspector() }) { target in
+            if moves { screen.painter.watch = DrawingWatch() }
+            try LoomScreenDriver.run(session, inspect: { screen.elementInspector() }, sample: { screen.painter.watch?.samples ?? [:] }) { target in
                 let visible = screen.reach(target).visibleFrame
                 let hit = screen.hit(CGPoint(x: visible.midX, y: visible.midY)) { $0 === target || Screen.interactive($0) }
                 guard let found = hit?.element else { return true }
                 return !sequence(first: found, next: \.parent).contains { $0 === target }
             }
+            return session
+        }
+        if let file = options.out {
+            renderFrame = { _, _, _, _ in finished.update() }
+            defer { renderFrame = nil }
+            let size = finished.screen.size
+            guard capture(file, Float(size.width), Float(size.height), 1) else { throw Failure("frame capture failed") }
         }
     }
 
-    static func inspect(_ screen: URL, options: Options) throws -> [[String: Any]] {
+    private static func inspecting<T>(_ screen: URL, _ options: Options, _ body: @escaping (LoomElementInspector) throws -> T) throws -> T {
         try withHost(scale: options.scale) {
             let prepared = try prepare(screen, options: options, width: options.width)
             let session = try DesktopTestScreen(prepared.document, registry: prepared.registry, scenario: prepared.scenario, options: prepared.options)
             try session.playScenario()
-            let rows = session.screen.elementInspector().inspectionTree(ElementInspectionQuery(limit: LoomTestState.inspectLimit, details: true, element: options.element, question: options.question, tokens: options.tokens ?? LoomTestState.inspectTokens))
+            return try body(session.screen.elementInspector())
+        }
+    }
+
+    static func inspect(_ screen: URL, options: Options) throws -> [[String: Any]] {
+        try inspecting(screen, options) { inspector in
+            let rows = inspector.inspectionTree(ElementInspectionQuery(limit: LoomTestState.inspectLimit, details: true, element: options.element, question: options.question, tokens: options.tokens ?? LoomTestState.inspectTokens))
             return try LoomTestState.requireMatchedElement(rows, element: options.element)
         }
     }
 
     static func query(_ screen: URL, predicate: String, options: Options) throws -> [String: Any] {
-        try withHost(scale: options.scale) {
-            let prepared = try prepare(screen, options: options, width: options.width)
-            let session = try DesktopTestScreen(prepared.document, registry: prepared.registry, scenario: prepared.scenario, options: prepared.options)
-            try session.playScenario()
-            let rows = session.screen.elementInspector().inspectionOfEverything()
+        try inspecting(screen, options) { inspector in
+            let rows = inspector.inspectionOfEverything()
             return try LoomElementIndex(rows).query(predicate, tokens: options.tokens ?? LoomTestState.queryTokens)
         }
     }
@@ -271,9 +287,7 @@ enum DesktopDocumentTests {
                     session?.screen.frame(CGSize(width: Double(width), height: Double(height)), scale: Double(scale), time: session?.test.seconds ?? 0)
                 } catch { captureError = error }
             }
-            let ok = loom_host_capture(tileURL.path, Float(size.width), Float(size.height), Float(captureScale), { w, h, s, t in
-                DesktopDocumentTests.renderFrame?(w, h, s, t)
-            }, { _, _, _, _, _, _ in }, { _, _, _, _, _ in }, { _, _, _ in }, { _ in false })
+            let ok = capture(tileURL, Float(size.width), Float(size.height), Float(captureScale))
             (renderFrame, GlassHost.capturing, PressFades.areInstant) = (nil, false, false)
             if let captureError { throw captureError }
             guard ok, FileManager.default.fileExists(atPath: tileURL.path) else { throw Failure("Preview exceeds 16 megapixels or cannot render") }
@@ -305,9 +319,7 @@ enum DesktopDocumentTests {
                     }
                 } catch { sheetError = error }
             }
-            let captured = loom_host_capture(sheetURL.path, Float(layout.width), Float(layout.height), 1.0, { w, h, s, t in
-                DesktopDocumentTests.renderFrame?(w, h, s, t)
-            }, { _, _, _, _, _, _ in }, { _, _, _, _, _ in }, { _, _, _ in }, { _ in false })
+            let captured = capture(sheetURL, Float(layout.width), Float(layout.height), 1)
             renderFrame = nil
             if let sheetError { throw sheetError }
             return captured ? (try? Data(contentsOf: sheetURL)) : nil
@@ -329,6 +341,7 @@ private final class DesktopTestScreen: LoomTestScreen {
         registry: LoomLibraries,
         scenario: LoomScenario,
         options: Options,
+        moves: Bool = false,
         diagnostics: LoomDiagnostics? = nil,
         recordCalls: Bool = true,
         profiler: LoomProfiler? = nil,
@@ -346,10 +359,7 @@ private final class DesktopTestScreen: LoomTestScreen {
         var settings = options
         settings.size = test.size(for: document)
         var values = Scenario()
-        values.state = scenario.state
-        values.strings = scenario.strings
-        values.theme = scenario.theme
-        values.rightToLeft = scenario.direction == "rtl"
+        (values.state, values.strings, values.theme, values.direction) = (scenario.state, scenario.strings, scenario.theme, scenario.direction)
         var prepareError: Error?
         let fixture = Screen.Fixture(
             document: document,
@@ -372,7 +382,7 @@ private final class DesktopTestScreen: LoomTestScreen {
             },
             diagnostics: diagnostics,
             profiler: profiler,
-            keepsSizeSlots: true
+            keepsSizeSlots: true, moves: moves && !LoomStandardLibrary.reduceMotion
         )
         screen = try Screen(settings, state: initialState, fixture: fixture)
         currentSize = screen.initialSize
@@ -423,14 +433,7 @@ private final class DesktopTestScreen: LoomTestScreen {
         return runtime.write(.string(element.style.text + text), to: element)
     }
 
-    func scroll(_ element: Element, by distance: Double) {
-        let horizontal = element.kind == .hscroll
-        let previous = horizontal ? element.scrollOffset.x : element.scrollOffset.y
-        let upper = horizontal ? max(0, element.contentSize.width - element.frame.width) : element.maxScrollOffset
-        let next = max(0, min(upper, previous + distance))
-        screen.apply(ScrollStep(targetID: element.style.id, axis: horizontal ? .horizontal : .vertical,
-                                newOffset: next, consumed: next - previous), to: element)
-    }
+    func scroll(_ element: Element, by distance: Double) { _ = screen.scrollFixture(element, by: distance) }
 
     func openMenu(of element: Element, at local: CGPoint?) -> Bool { screen.openMenu(of: element, at: local) }
 

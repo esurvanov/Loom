@@ -3,6 +3,7 @@ import collections
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -159,6 +160,8 @@ class Session:
         if not line:
             raise ValueError("LoomDesktop stopped before replying")
         report = decode(line)
+        self.sample = report.get("sample", {})
+        self.frames = report.get("frames", [])
         self.rows = controls(report["rows"])
         self.findings = [*row_insets(self.rows), *report["findings"]]
         self.missing = report["missing"]
@@ -217,7 +220,7 @@ class Session:
         self.exchange(command)
 
 
-def drive(command, setup, steps, frames=False, focus=None):
+def drive(command, setup, steps, frames=False, focus=None, motion=None, replay=None):
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8") as process:
         deadline = threading.Timer(90, process.kill)
         deadline.start()
@@ -226,7 +229,13 @@ def drive(command, setup, steps, frames=False, focus=None):
             session.exchange(setup)
             if focus:
                 session.act(dict(focus=focus))
+            if replay:
+                replay(session)
             report = dict(missing=session.missing, findings=session.findings)
+            if motion:
+                measure = runpy.run_path(str(Path(__file__).with_name("motion.py")))["measure"]
+                if not steps:
+                    report["motion"] = measure(session, session.sample, motion, True)
             current = list(summary(session.rows, frames))
             if not steps:
                 report["elements"] = current
@@ -236,7 +245,10 @@ def drive(command, setup, steps, frames=False, focus=None):
             for index, step in enumerate(steps):
                 session.effects.clear()
                 try:
+                    start = session.sample
                     session.act(step)
+                    if motion:
+                        trace = measure(session, start, motion, index == len(steps)-1)
                 except ValueError as error:
                     raise ValueError(f"step {index + 1} {quote(step)} failed, {error}") from error
                 after = list(summary(session.rows, frames))
@@ -251,6 +263,8 @@ def drive(command, setup, steps, frames=False, focus=None):
                         shown.append(row)
                 report["steps"].append(dict(action=next(iter(step)), effects=list(session.effects),
                                             removed=list(remaining.elements()), shown=shown))
+                if motion:
+                    report["steps"][-1]["motion"] = trace
                 current = after
                 report["findings"] = [item for item in session.findings if item not in initial]
             process.stdin.close()
@@ -276,15 +290,28 @@ def describe(row):
     return " ".join(words)
 
 
+def movements(trace):
+    if not trace:
+        return
+    yield f'{trace["frames"]} frames in {trace["elapsedMs"]} virtual ms'
+    for warning in trace["warnings"]:
+        yield "Review " + quote(warning)
+    for move in trace["movements"]:
+        yield (f'{quote(move["id"])} {move["startMs"]}ms +{move["durationMs"]}ms '
+               f'{move["curve"]} {quote(move["start"])} → {quote(move["end"])}')
+
+
 def text(report):
     if report["missing"]:
         yield "Missing mock data " + quote(report["missing"])
+    yield from movements(report.get("motion"))
     if "elements" in report:
         yield from map(describe, report["elements"])
         if not any(r.get("text") or set(r.get("actions", [])) - {"scroll"} for r in report["elements"]):
             yield "No visible text or controls"
     for index, step in enumerate(report.get("steps", []), 1):
         yield f"{index} {step['action']} " + (quote(step["effects"]) if step["effects"] else "handled")
+        yield from movements(step.get("motion"))
         if step["removed"]:
             yield "- " + quote(step["removed"])
         for row in step["shown"]:
@@ -318,6 +345,12 @@ def main(argv=None, host=None):
     parser.add_argument("--scale", type=float, default=2)
     parser.add_argument("--focus", help="focus this input before reporting or acting")
     parser.add_argument("--tokens", type=int, default=650, help="approximate text budget, default 650")
+    parser.add_argument("--motion", action="store_true", help="sample at 60 Hz after each action or on open")
+    parser.add_argument("--duration", type=int, default=1000, help="virtual ms to sample, 100 to 2000")
+    parser.add_argument("--strip", help="save five replayed frames of the last action in a new SVG")
+    parser.add_argument("--still", action="append", default=[], help="id expected to stay still, repeatable")
+    parser.add_argument("--interrupt", type=decode, default={}, help="step to interrupt the last movement")
+    parser.add_argument("--interrupt-at", type=int, default=0, help="virtual ms before interruption, default halfway")
     parser.add_argument("--request", type=Path, help="read a JSON object with the same option names from a file")
     for flag in ("night", "day", "rtl", "frames", "reduced-motion", "json"):
         parser.add_argument("--" + flag, action="store_true")
@@ -368,6 +401,12 @@ def run(args, host, temp):
         setup["direction"] = "rtl"
     if args.night or args.day:
         setup["theme"] = "dark" if args.night else "light"
+    if args.motion:
+        if not 100 <= args.duration <= 2000 or not isinstance(args.still, list):
+            raise ValueError("motion expects a duration of 100 to 2000 ms and a list of still ids")
+        setup["motion"] = True
+    elif args.interrupt or args.still or args.interrupt_at or args.strip:
+        raise ValueError("use --motion to record movements")
     if args.reduced_motion:
         setup["reducedMotion"] = True
     if not isinstance(args.steps, list) or len(args.steps) > 100:
@@ -375,7 +414,9 @@ def run(args, host, temp):
     command = [binary(), file.resolve(), "--drive", "--scale", str(args.scale), *extra]
     if args.case:
         command += ["--scenario", args.case]
-    report = drive(command, setup, args.steps, args.frames, args.focus)
+    report = drive(command, setup, args.steps, args.frames, args.focus, args if args.motion else None)
+    if args.strip:
+        runpy.run_path(str(Path(__file__).with_name("motion.py")))["strip"](drive, command, setup, args, temp)
     if args.json:
         print(quote(report))
     else:

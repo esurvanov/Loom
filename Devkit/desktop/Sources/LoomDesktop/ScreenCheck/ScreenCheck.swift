@@ -8,6 +8,17 @@ import LoomRenderer
 @_spi(LoomDesktop) import LoomTools
 #endif
 
+extension Screen {
+    func scrollFixture(_ list: Element, by distance: CGFloat) -> CGPoint {
+        let horizontal = list.kind == .hscroll
+        let previous = horizontal ? list.scrollOffset.x : list.scrollOffset.y
+        let upper = horizontal ? max(0, list.contentSize.width - list.frame.width) : list.maxScrollOffset
+        let next = max(0, min(upper, previous + distance))
+        apply(ScrollStep(targetID: list.style.id, axis: horizontal ? .horizontal : .vertical, newOffset: next, consumed: next - previous), to: list)
+        return horizontal ? CGPoint(x: next - previous, y: 0) : CGPoint(x: 0, y: next - previous)
+    }
+}
+
 struct CheckReport: Encodable {
     struct Run: Encodable {
         let data: String
@@ -279,7 +290,7 @@ enum ScreenCheck {
                 break
             case .scroll(let distance):
                 if index == 0 || list?.parent == nil { list = scroller() }
-                if let list { scroll(list, by: distance, into: &changed) }
+                if let list { changed.scrolled[ObjectIdentifier(list)] = screen.scrollFixture(list, by: distance) }
             case .resize(let width):
                 size.width = width
                 changed.resized = true
@@ -305,15 +316,6 @@ enum ScreenCheck {
 
         func finish() {
             for kind in kinds { findings += kind.finish() }
-        }
-
-        private func scroll(_ list: Element, by distance: CGFloat, into changed: inout CheckFrame.Changes) {
-            let horizontal = list.kind == .hscroll
-            let previous = horizontal ? list.scrollOffset.x : list.scrollOffset.y
-            let upper = horizontal ? max(0, list.contentSize.width - list.frame.width) : list.maxScrollOffset
-            let next = max(0, min(upper, previous + distance))
-            screen.apply(ScrollStep(targetID: list.style.id, axis: horizontal ? .horizontal : .vertical, newOffset: next, consumed: next - previous), to: list)
-            changed.scrolled[ObjectIdentifier(list)] = horizontal ? CGPoint(x: next - previous, y: 0) : CGPoint(x: 0, y: next - previous)
         }
 
         private func rowsChanged() -> Bool {

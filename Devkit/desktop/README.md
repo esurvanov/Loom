@@ -24,6 +24,14 @@ On Linux and Windows `.sound`, `.audio` and `audio.*` play through the default o
 
 After the normal `package.sh` build run `python3 ../../tools/drive/drive.py demo/input.loom` from this directory. On Windows use `python`. The command opens the mock and lists visible controls. Add `--steps '[{"type":["@0.3","My note"]}]'` for a change report. The `--drive` transport on LoomDesktop is private to the driver and uses newline-delimited JSON on standard input and output.
 
+### Watch a transition
+
+Add `--motion --duration 700` to sample 700 virtual milliseconds after each action, or on open if there are no steps. The driver uses the fixture clock at 60 Hz. The default duration is 1000 ms and the range is 100 to 2000 ms. Each movement gives its start, duration, estimated curve and first and last rectangles in points with opacity as the fifth number. A curve is fitted from the samples. A short or interrupted path may have no single easing function.
+
+Try `--steps '[{"press":"expand"}]' --motion --interrupt '{"press":"expand"}' --interrupt-at 150` on a disclosure button named expand. The interruption runs during the last action. Without a time it happens halfway through the recording. Use `--still title` to flag a title that should stay put. Use `--strip review.svg` to replay five times and save five actual rendered frames in one SVG. The path must be new.
+
+Review warnings for jumps, flashes, empty frames, repeated reversals, motion under reduced motion, differences from layout and movement still in progress at the cutoff. Check a longer recording before concluding that a movement never ends. Bounds and opacity come from the drawing observer. The first 512 distinct keys are sampled per frame. Repeated anonymous nodes can share a key. Content flashes use the recorder's content signature, so a one-frame change in pixels alone can escape detection.
+
 ## Checking a screen
 
 `./LoomDesktop my.loom --check` runs the screen without a window with generated data and reports rows that jump. See [checking a screen](../../docs/screen-check.md).

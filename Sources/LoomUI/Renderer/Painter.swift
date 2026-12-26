@@ -1047,6 +1047,9 @@ public final class Painter {
         }
         var c = canvas
         c.t = place
+        #if LOOM_CAPTURE
+        watch?.sample(e, c.t.bounds(bounds), c.alpha)
+        #endif
         if look.isFrameOnly { return drawChildren(e, c, visible) }
         paint(e, look, nil, c, bounds, look.radii(e, frame.size), resting: c.place, visible)
     }
@@ -1144,6 +1147,9 @@ public final class Painter {
         let resting = c.place
         if let press = externalGlassPose(e, size: frame.size) { c.t = press.then(c.t) }
         let bounds = CGRect(origin: .zero, size: frame.size)
+        #if LOOM_CAPTURE
+        watch?.sample(e, c.t.bounds(bounds), c.alpha)
+        #endif
         let area = c.t.area(bounds)
         if !drawsGone, !isBetweenFrames, animations.matches(e), swapSide?.old == nil {
             spoil()

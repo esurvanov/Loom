@@ -69,41 +69,21 @@ struct Options {
     let screen: URL?
     var tests: URL?
     var filter: String?
-    var drive = false
-    var inspect = false
-    var question: String?
-    var query: String?
-    var validate = false
-    var check = false
-    var checkData: [String]?
-    var checkSteps: [String]?
-    var checkKinds: [String]?
-    var checkPictures: URL?
-    var journal: URL?
-    var profile = false
-    var top: Int?
-    var budget = false
-    var contractTest: URL?
-    var component: String?
-    var reference: URL?
-    var record = false
+    var drive = false, inspect = false, validate = false, check = false
+    var question: String?, query: String?
+    var checkData: [String]?, checkSteps: [String]?, checkKinds: [String]?
+    var checkPictures: URL?, journal: URL?
+    var profile = false, budget = false
+    var top: Int?, tokens: Int?
+    var component: String?, previews: String?
+    var contractTest: URL?, reference: URL?, contracts: URL?, out: URL?
+    var record = false, anonymize = false
     var step: Int?
-    var anonymize = false
-    var previews: String?
-    var contracts: URL?
-    var out: URL?
-    var width: Double?
-    var inset: Double?
-    var tokens: Int?
-    var mock: URL?
-    var prelude: URL?
+    var width: Double?, inset: Double?
+    var mock: URL?, prelude: URL?, theme: URL?
     var scenario: String?
-    var theme: URL?
-    private var screenThemeName: String?
-    private var explicitThemeName: String?
-    var icons: URL?
-    var strings: URL?
-    var media: URL?
+    private var screenThemeName: String?, explicitThemeName: String?
+    var icons: URL?, strings: URL?, media: URL?
     #if !LOOM_ANDROID_DEMO
     var models: LoomModelAssetSource?
     #endif
@@ -120,16 +100,13 @@ struct Options {
     var element: String?
     var tree: URL?
     var steps: [Step] = []
-    var verbose = false
-    var isFixture = false
-    var watch = false
+    var verbose = false, isFixture = false, watch = false
     var bench: String?
     var spell: String?
     var glass: GlassBackend?
     var report: URL?
     var frames = 240
-    var background: String?
-    var title: String?
+    var background: String?, title: String?
     let home: Bool
 
     private static func start() -> URL? {
@@ -151,16 +128,11 @@ struct Options {
         explicitThemeName ?? (mockTheme == "dark" ? "Night" : mockTheme == "light" ? "Day" : screenThemeName ?? (mockTheme == nil && systemIsDark ? "Night" : "Day"))
     }
 
-    var followsSystem: Bool { shot == nil && bench == nil && tests == nil && !inspect && query == nil && !validate && journal == nil && !profile && !budget && contractTest == nil && !record && previews == nil }
+    var followsSystem: Bool { shot == nil && bench == nil && tests == nil && !drive && !inspect && query == nil && !validate && journal == nil && !profile && !budget && contractTest == nil && !record && previews == nil }
 
     struct Defaults: Decodable {
-        let title: String?
-        let mock: String?
-        let scenario: String?
-        let theme: String?
-        let background: String?
-        let width: Double?
-        let height: Double?
+        let title: String?, mock: String?, scenario: String?, theme: String?, background: String?
+        let width: Double?, height: Double?
     }
 
     init(_ arguments: [String], opensScreen: Bool = true) throws {
@@ -175,6 +147,10 @@ struct Options {
                 guard let value = Double($0), value.isFinite else { throw invalid }
                 return value
             }
+        }
+        func once<T>(_ old: T?, _ value: T, _ argument: String, _ noun: String) throws -> T {
+            guard old == nil else { throw Failure("\(argument) takes one \(noun)") }
+            return value
         }
         while let argument = rest.popFirst() {
             guard argument.hasPrefix("--") else {
@@ -211,43 +187,23 @@ struct Options {
             guard let value = rest.popFirst() else { throw Failure("\(argument) needs a value\n" + Self.usage) }
             switch argument {
             #if LOOM_CAPTURE && LOOM_PORTABLE
-            case "--test":
-                guard tests == nil else { throw Failure("--test takes one path") }
-                tests = URL(fileURLWithPath: value)
+            case "--test": tests = try once(tests, URL(fileURLWithPath: value), argument, "path")
             case "--filter": filter = value
-            case "--question":
-                guard question == nil else { throw Failure("--question takes one value") }
-                question = value
-            case "--query":
-                guard query == nil else { throw Failure("--query takes one predicate") }
-                query = value
-            case "--journal":
-                guard journal == nil else { throw Failure("--journal takes one path") }
-                journal = URL(fileURLWithPath: value)
+            case "--question": question = try once(question, value, argument, "value")
+            case "--query": query = try once(query, value, argument, "predicate")
+            case "--journal": journal = try once(journal, URL(fileURLWithPath: value), argument, "path")
             case "--top":
                 guard let count = Int(value), count > 0 else { throw Failure("--top needs a positive integer") }
                 top = count
-            case "--contract-test":
-                guard contractTest == nil else { throw Failure("--contract-test takes one path") }
-                contractTest = URL(fileURLWithPath: value)
-            case "--component":
-                guard component == nil else { throw Failure("--component takes one name") }
-                component = value
-            case "--reference":
-                guard reference == nil else { throw Failure("--reference takes one path") }
-                reference = URL(fileURLWithPath: value)
+            case "--contract-test": contractTest = try once(contractTest, URL(fileURLWithPath: value), argument, "path")
+            case "--component": component = try once(component, value, argument, "name")
+            case "--reference": reference = try once(reference, URL(fileURLWithPath: value), argument, "path")
             case "--step":
                 guard let index = Int(value) else { throw Failure("--step needs an integer") }
                 step = index
-            case "--previews":
-                guard previews == nil else { throw Failure("--previews takes one JSON value or path") }
-                previews = value
-            case "--contracts":
-                guard contracts == nil else { throw Failure("--contracts takes one path") }
-                contracts = URL(fileURLWithPath: value)
-            case "--out":
-                guard out == nil else { throw Failure("--out takes one path") }
-                out = URL(fileURLWithPath: value)
+            case "--previews": previews = try once(previews, value, argument, "JSON value or path")
+            case "--contracts": contracts = try once(contracts, URL(fileURLWithPath: value), argument, "path")
+            case "--out": out = try once(out, URL(fileURLWithPath: value), argument, "path")
             case "--width":
                 let value = try numbers(value, 1, argument)[0]
                 guard (1...4096).contains(value) else { throw Failure("--width must be 1...4096") }
@@ -382,7 +338,7 @@ struct Options {
         }
         guard component == nil else { throw Failure("--component requires --contract-test or --previews") }
         guard contracts == nil else { throw Failure("--contracts requires --previews") }
-        guard out == nil || previews != nil else { throw Failure("--out requires --previews") }
+        guard out == nil || previews != nil || drive else { throw Failure("--out requires --previews") }
         let toolMode = drive || inspect || query != nil || validate || journal != nil || profile || budget || record || previews != nil
         if check {
             let allowed = ["--check", "--data", "--steps", "--find", "--pictures", "--json", "--prelude", "--scenario", "--mock", "--size", "--scale", "--theme", "--strings", "--media", "--icons"]
@@ -407,7 +363,7 @@ struct Options {
             throw Failure("--data, --steps, --find and --pictures require --check")
         } else if toolMode, previews == nil {
             let modes: [(String, [String])] = [
-                ("--drive", ["--strings", "--scale", "--theme", "--icons", "--media"]),
+                ("--drive", ["--out", "--strings", "--scale", "--theme", "--icons", "--media"]),
                 ("--inspect", ["--element", "--question", "--width", "--tokens"]),
                 ("--query", ["--width", "--tokens"]), ("--validate", ["--width", "--inset"]),
                 ("--journal", []), ("--profile", ["--top"]), ("--budget", []),

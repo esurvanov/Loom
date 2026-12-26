@@ -11,7 +11,7 @@ import LoomUI
         return fields
     }
 
-    public static func open(_ base: LoomScenario) throws -> LoomScenario {
+    public static func open(_ base: LoomScenario) throws -> (LoomScenario, Bool) {
         LoomStandardLibrary.reduceMotionOverride = false
         var scenario = base, fields = try request(readLine() ?? "{}")
         if let reduced = fields.removeValue(forKey: "reducedMotion") {
@@ -19,11 +19,12 @@ import LoomUI
             scenario.libraries["motion.reduced"] = reduced
         }
         if fields["actions"] != nil { throw LoomToolError("supply actions as driver steps") }
+        let moves = fields.removeValue(forKey: "motion")?.isTruthy == true
         try scenario.apply(fields)
-        return scenario
+        return (scenario, moves)
     }
 
-    public static func run(_ session: LoomTestScreen, inspect: () -> LoomElementInspector, covered: (Element) -> Bool) throws {
+    public static func run(_ session: LoomTestScreen, inspect: () -> LoomElementInspector, sample: () -> [String: [Double]], covered: (Element) -> Bool) throws {
         try session.playScenario()
         let test = session.test, runtime = session.runtime, document = runtime.document
         var previous = runtime.slots, calls = test.mocks.calls.count, events = test.events.count
@@ -32,13 +33,23 @@ import LoomUI
             let name = document.state[Int(source.slot)].name, function = document.functions[Int(source.function)]
             return test.scenario.state[name] == nil && test.scenario.libraries[function] == nil && runtime.value(of: name) == .null ? "\(name) (\(function))" : nil
         }
+        var count = 0
         while true {
             session.settle()
             try test.mocks.advance(0, settle: session.settle)
             if let error = runtime.exceeded ?? test.mocks.errors.first { throw LoomToolError(error) }
+            var frames = [[String: Any]]()
+            for _ in 0..<count {
+                try test.mocks.advance(1000 / 60, settle: session.settle)
+                session.update()
+                let rows = inspect().inspectionTree(ElementInspectionQuery(limit: LoomRecordingTrace<Int>.snapshotRowLimit))
+                let trace = LoomRecordingTrace<Int>.snapshot(rows: rows)
+                frames.append(["visible": sample(), "content": trace.content ?? 0])
+            }
+            count = 0
             let inspector = inspect(), rows = inspector.inspectionOfEverything()
             let changes = previous.indices.filter { previous[$0] != runtime.slots[$0] }.map { document.state[$0].name }
-            let report: [String: Any] = ["rows": rows, "changed": changes, "missing": missing,
+            let report: [String: Any] = ["rows": rows, "changed": changes, "missing": missing, "sample": sample(), "frames": frames,
                 "calls": test.mocks.calls.dropFirst(calls).map(\.name), "events": test.events.dropFirst(events).map(\.name),
                 "findings": LoomElementIndex(rows).validate(safeArea: inspector.bounds, dark: test.scenario.theme == "dark")]
             FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: report) + Data([10]))
@@ -61,6 +72,10 @@ import LoomUI
                 guard !runtime.hasBusy || !element.isInBusySubtree else { throw LoomToolError("busy") }
                 guard !covered(element) else { throw LoomToolError("covered by another element") }
                 return element
+            }
+            if verb == "sample", let n = step["value"]?.asInt, (1...120).contains(n) {
+                count = n
+                continue
             }
             if verb == "key" || verb == "advance" {
                 try session.execute(FixtureArgs(verb, [step["value"] ?? .null]))
