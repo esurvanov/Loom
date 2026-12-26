@@ -2,6 +2,7 @@
 
 mod pictures;
 pub mod assistive;
+pub mod fault;
 #[cfg(feature = "device-loss")]
 pub mod graphics;
 pub mod hello;

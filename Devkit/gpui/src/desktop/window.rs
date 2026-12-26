@@ -1323,91 +1323,93 @@ pub fn loom_host_run(
     HOOKS.set(Some(Hooks { frame, input: Some(Input { mouse, scroll, key }) }));
     #[cfg(target_os = "windows")]
     super::trace::install();
+    #[cfg(target_os = "windows")]
+    loom_win32_shell::fault::tell_the_program();
     let title = title.to_str().to_owned();
     let extent = place::extent(width, height);
     REFUSED.set(false);
-    let ended = std::panic::catch_unwind(|| {
-        let platform = platform();
-        text::install_platform(platform.text_system());
-        let app = gpui::Application::with_platform(platform).with_quit_mode(gpui::QuitMode::LastWindowClosed);
-        app.run(move |cx: &mut App| {
-            #[cfg(target_os = "windows")]
-            if let Some(folder) = SHADERS.take() {
-                cx.set_shader_cache_directory(folder);
-            }
-            load_fonts(cx);
-            #[cfg(target_os = "windows")]
-            super::displays::watch(cx);
-            #[cfg(target_os = "windows")]
-            super::notify_icon::watch(cx);
-            #[cfg(target_os = "windows")]
-            super::taskbar::watch(cx);
-            #[cfg(target_os = "windows")]
-            super::window_handle::watch(cx);
-            #[cfg(target_os = "windows")]
-            super::workspace::watch(cx);
-            #[cfg(target_os = "linux")]
-            super::monitors::watch(cx);
-            #[cfg(target_os = "linux")]
-            super::keyboard::watch(cx);
-            #[cfg(target_os = "windows")]
-            super::layouts::watch(cx);
-            super::idle::watch(cx);
-            let first = options(0, title, extent, None, cx);
-            let window = cx.open_window(first, screen);
-            let mut ready = futures::stream::select(media::notify().map(|_| false), signals().map(|_| true));
-            cx.spawn(async move |cx| {
-                let Some(window) = opened(window, cx).await else {
-                    cx.update(refuse);
-                    return Ok(());
-                };
-                window.update(cx, |_, window, _| glass::prepare(window))?;
-                #[cfg(target_os = "linux")]
-                window.update(cx, |_, window, cx| super::activation::follow(window, cx))?;
-                #[cfg(target_os = "linux")]
-                cx.spawn(async move |cx| super::parent::name(window.into(), cx).await).detach();
-                #[cfg(feature = "capture")]
-                if TICK.get().is_some() {
-                    window.update(cx, |_, window, _| window.resize(extent))?;
-                }
-                while let Some(signalled) = ready.next().await {
-                    if signalled {
-                        attend();
-                    }
-                    let switched = signalled && super::screen_reader::changed();
-                    cx.update(|cx| {
-                        change_windows(cx);
-                        wm::change_asked(cx);
-                        place::move_asked(cx);
-                        for handle in panes::windows() {
-                            let _ = handle.update(cx, |_, window, cx| {
-                                panes::enter(window);
-                                place::scale(panes::current(), window, cx);
-                                if switched {
-                                    if !super::screen_reader::is_running() {
-                                        access::withdraw(window, cx);
-                                    }
-                                    window.refresh();
-                                }
-                                if signalled {
-                                    settle(window, cx);
-                                } else if surface::request_redraw() {
-                                    request_frame(window, cx);
-                                }
-                            });
-                        }
-                        stay::settle(cx);
-                    });
-                }
-                gpui::Result::<()>::Ok(())
-            })
-            .detach_and_log_err(cx);
-            cx.activate(true);
-        });
+    let Ok(platform) = std::panic::catch_unwind(platform) else {
+        return false;
+    };
+    text::install_platform(platform.text_system());
+    let app = gpui::Application::with_platform(platform).with_quit_mode(gpui::QuitMode::LastWindowClosed);
+    app.run(move |cx: &mut App| {
+        #[cfg(target_os = "windows")]
+        if let Some(folder) = SHADERS.take() {
+            cx.set_shader_cache_directory(folder);
+        }
+        load_fonts(cx);
+        #[cfg(target_os = "windows")]
+        super::displays::watch(cx);
+        #[cfg(target_os = "windows")]
+        super::notify_icon::watch(cx);
+        #[cfg(target_os = "windows")]
+        super::taskbar::watch(cx);
+        #[cfg(target_os = "windows")]
+        super::window_handle::watch(cx);
+        #[cfg(target_os = "windows")]
+        super::workspace::watch(cx);
         #[cfg(target_os = "linux")]
-        super::pasteboard::keep();
+        super::monitors::watch(cx);
+        #[cfg(target_os = "linux")]
+        super::keyboard::watch(cx);
+        #[cfg(target_os = "windows")]
+        super::layouts::watch(cx);
+        super::idle::watch(cx);
+        let first = options(0, title, extent, None, cx);
+        let window = cx.open_window(first, screen);
+        let mut ready = futures::stream::select(media::notify().map(|_| false), signals().map(|_| true));
+        cx.spawn(async move |cx| {
+            let Some(window) = opened(window, cx).await else {
+                cx.update(refuse);
+                return Ok(());
+            };
+            window.update(cx, |_, window, _| glass::prepare(window))?;
+            #[cfg(target_os = "linux")]
+            window.update(cx, |_, window, cx| super::activation::follow(window, cx))?;
+            #[cfg(target_os = "linux")]
+            cx.spawn(async move |cx| super::parent::name(window.into(), cx).await).detach();
+            #[cfg(feature = "capture")]
+            if TICK.get().is_some() {
+                window.update(cx, |_, window, _| window.resize(extent))?;
+            }
+            while let Some(signalled) = ready.next().await {
+                if signalled {
+                    attend();
+                }
+                let switched = signalled && super::screen_reader::changed();
+                cx.update(|cx| {
+                    change_windows(cx);
+                    wm::change_asked(cx);
+                    place::move_asked(cx);
+                    for handle in panes::windows() {
+                        let _ = handle.update(cx, |_, window, cx| {
+                            panes::enter(window);
+                            place::scale(panes::current(), window, cx);
+                            if switched {
+                                if !super::screen_reader::is_running() {
+                                    access::withdraw(window, cx);
+                                }
+                                window.refresh();
+                            }
+                            if signalled {
+                                settle(window, cx);
+                            } else if surface::request_redraw() {
+                                request_frame(window, cx);
+                            }
+                        });
+                    }
+                    stay::settle(cx);
+                });
+            }
+            gpui::Result::<()>::Ok(())
+        })
+        .detach_and_log_err(cx);
+        cx.activate(true);
     });
-    ended.is_ok() && !REFUSED.get()
+    #[cfg(target_os = "linux")]
+    super::pasteboard::keep();
+    !REFUSED.get()
 }
 
 #[cfg(feature = "capture")]
