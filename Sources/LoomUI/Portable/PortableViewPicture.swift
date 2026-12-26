@@ -5,9 +5,9 @@ import LoomGeometry
 import LoomNavigation
 
 extension LoomHostView {
-    func picture(in region: CGRect) -> LoomPixelImage? {
-        guard let proxy = self as? LoomInteractionView, let document = proxy.host else { return LoomViewPicture.image(of: self, in: region) }
-        return document.whileShown(document.element(id: proxy.elementId)) { LoomViewPicture.image(of: document, in: region.offsetBy(dx: frame.minX, dy: frame.minY)) }
+    func picture(in region: CGRect, scale: CGFloat? = nil) -> LoomPixelImage? {
+        guard let proxy = self as? LoomInteractionView, let document = proxy.host else { return LoomViewPicture.image(of: self, in: region, scale: scale) }
+        return document.whileShown(document.element(id: proxy.elementId)) { LoomViewPicture.image(of: document, in: region.offsetBy(dx: frame.minX, dy: frame.minY), scale: scale) }
     }
 }
 

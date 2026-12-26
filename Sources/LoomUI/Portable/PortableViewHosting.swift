@@ -6,9 +6,9 @@ import LoomNavigation
 public extension LoomModalMorph {
     static func displayedBounds(_ host: LoomHost) -> CGRect { host.bounds }
 
-    static func controlImage(_ host: LoomHost, rect: CGRect? = nil) -> LoomPixelImage? {
+    static func controlImage(_ host: LoomHost, rect: CGRect? = nil, scale: CGFloat? = nil) -> LoomPixelImage? {
         guard let view = host.hostView, view.window != nil, case let shown = rect ?? view.bounds, ModalMorphCapture.hasArea(shown.size) else { return nil }
-        return view.picture(in: shown)
+        return view.picture(in: shown, scale: scale)
     }
 
     static func controlShape(_ host: LoomHost, coverageRatio: CGFloat = 0.7) -> (radius: CGFloat, corners: LoomPlatformCorners) {
