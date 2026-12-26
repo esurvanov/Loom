@@ -110,13 +110,5 @@ final class EditorThemeTests: XCTestCase {
         for invalid in ["", "2EA6FF", "#123", "#1234", "#12345", "#1234567", "#123456789", "#GGGGGG", "#12345Z"] {
             XCTAssertNil(EditorDesign.parseHexColor(invalid), invalid)
         }
-
-        let style = EditorDesign.searchStyle(dark: true)
-        XCTAssertEqual(style.searchImage.width, 32)
-        XCTAssertEqual(style.searchImage.height, 32)
-        XCTAssertEqual(style.clearImage.width, 32)
-        XCTAssertEqual(style.clearImage.height, 32)
-        XCTAssertEqual(style.placeholder, "Search")
-        XCTAssertEqual(style.cornerRadius, 15)
     }
 }

@@ -14,6 +14,7 @@ open class LoomNavigationHost: LoomScreenHost {
     public var isMainStack: Bool { isPrimary != nil }
     private let isPrimary: ((LoomScreenHost) -> Bool)?
     private var cancelPendingPush: (() -> Void)?
+    public static var readinessGrace: TimeInterval = 0.15
     public var applyAppearOnLoad = true
     public var alwaysAnimate = false
     public var pushInterceptor: ((LoomScreenHost) -> Bool)?
@@ -329,8 +330,10 @@ open class LoomNavigationHost: LoomScreenHost {
         let present = { [weak self] (page: LoomScreenHost, allowed: Bool) in
             guard let self, allowed, shouldPresent() else { return }
             self.cancelPendingPush?()
-            self.cancelPendingPush = LoomController.waitUntilReady(page) { [weak self] in
-                guard let self, shouldPresent() else { return }
+            var settled = false
+            let showOnce = { [weak self] in
+                guard let self, !settled, shouldPresent() else { return }
+                settled = true
                 let plan = NavigationPush(requested: style, animated: animated, depth: self.stack.count, clearsStack: clearStack,
                                           showsDefault: self.controller === self.defaultEmpty, immediate: self.controller.prefersImmediateStackReplacement,
                                           always: self.alwaysAnimate, opensPrimary: self.isPrimary?(page) == true, isMain: self.isMainStack)
@@ -343,6 +346,9 @@ open class LoomNavigationHost: LoomScreenHost {
                 }
                 self.show(page, plan.style)
             }
+            let cancelWait = LoomController.waitUntilReady(page, showOnce)
+            delay(LoomNavigationHost.readinessGrace, closure: showOnce)
+            self.cancelPendingPush = { settled = true; cancelWait() }
         }
         if isMainStack { self.controller.ableToNextController(controller, present) }
         else { present(controller, true) }

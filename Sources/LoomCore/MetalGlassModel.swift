@@ -103,7 +103,6 @@ public struct MetalGlassRim: Hashable {
     public var matrix: [Double] = [1.1202, -0.1894, -0.019, 0, 0.1471, -0.0563, 0.9871, -0.0191, 0, 0.1471,
                                    -0.0563, -0.1893, 1.1574, 0, 0.1471, 0, 0, 0, 1, 0]
     public var clamp: Double = 1
-    public var backdropAware: Bool = false
 }
 
 public struct MetalGlassTint: Hashable {

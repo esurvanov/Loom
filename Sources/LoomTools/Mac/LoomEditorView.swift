@@ -236,8 +236,6 @@ public final class LoomEditorView: NSView, NSTextViewDelegate, NSTableViewDataSo
     private var placingDividers = false
     private var renderMs: Double = 0
 
-    private var sidebarAvailable = false
-    private var sidebarVisible = true
     public private(set) var isBottomPanelVisible = true
     public private(set) var selectedBottomTab = "state"
     public private(set) var isFocusMode = false
@@ -1411,10 +1409,8 @@ public final class LoomEditorView: NSView, NSTextViewDelegate, NSTableViewDataSo
         }
 
         let unifiedWindow = window?.styleMask.contains(.fullSizeContentView) ?? false
-        let needsTrafficLightInset = unifiedWindow && (!sidebarAvailable || !sidebarVisible || isFocusMode)
-        toolbarHost.set("leadingInset", .int(needsTrafficLightInset ? Int(LoomEditorWindowStyle.trafficLightInset) : 12))
-        toolbarHost.set("showSidebarToggle", .bool(sidebarAvailable && (!sidebarVisible || isFocusMode)))
-        toolbarHost.set("sidebarOpen", .bool(sidebarVisible && !isFocusMode))
+        toolbarHost.set("leadingInset", .int(unifiedWindow ? Int(LoomEditorWindowStyle.trafficLightInset) : 12))
+        toolbarHost.set("sidebarOpen", .bool(!isFocusMode))
         toolbarHost.set("title", .string(config.title))
         toolbarHost.set("dirty", .bool(dirty))
         toolbarHost.set("trust", .string(config.trust.name))

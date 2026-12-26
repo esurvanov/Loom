@@ -173,57 +173,6 @@ struct EditorDesign {
         return image
     }
 
-    static func renderedSymbolCGImage(_ name: String, pointSize: CGFloat, weight: NSFont.Weight, color: NSColor, canvasSize: NSSize) -> CGImage {
-        let scale: CGFloat = 2
-        let pw = max(2, Int((canvasSize.width * scale).rounded()))
-        let ph = max(2, Int((canvasSize.height * scale).rounded()))
-        guard let ctx = CGContext(
-            data: nil,
-            width: pw,
-            height: ph,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: sRGBColorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        ) else {
-            preconditionFailure("failed to allocate sRGB symbol bitmap context")
-        }
-        let graphics = NSGraphicsContext(cgContext: ctx, flipped: false)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = graphics
-        ctx.scaleBy(x: scale, y: scale)
-        if let image = symbolImage(name, pointSize: pointSize, weight: weight) {
-            let drawRect = NSRect(
-                x: ((canvasSize.width - image.size.width) / 2).rounded(),
-                y: ((canvasSize.height - image.size.height) / 2).rounded(),
-                width: image.size.width,
-                height: image.size.height
-            )
-            image.draw(in: drawRect)
-            color.set()
-            NSRect(origin: .zero, size: canvasSize).fill(using: .sourceIn)
-        }
-        NSGraphicsContext.restoreGraphicsState()
-        guard let rendered = ctx.makeImage() else {
-            preconditionFailure("failed to materialize sRGB symbol image")
-        }
-        return rendered
-    }
-
-    static func searchStyle(dark: Bool) -> LoomSearchField.Style {
-        let iconTint = EditorDesignPalette.muted(dark: dark).color
-        return LoomSearchField.Style(
-            background: EditorDesignPalette.surface(dark: dark).color.cgColor,
-            searchImage: renderedSymbolCGImage("magnifyingglass", pointSize: 12.5, weight: .medium, color: iconTint, canvasSize: NSSize(width: 16, height: 16)),
-            clearImage: renderedSymbolCGImage("xmark.circle.fill", pointSize: 13, weight: .medium, color: iconTint, canvasSize: NSSize(width: 16, height: 16)),
-            placeholder: "Search",
-            textColor: EditorDesignPalette.text(dark: dark).color.cgColor,
-            placeholderColor: EditorDesignPalette.muted(dark: dark).color.cgColor,
-            font: .systemFont(ofSize: 13, weight: .regular),
-            cornerRadius: 15
-        )
-    }
-
     static func chromeTheme(dark: Bool) -> LoomTheme {
         LoomTheme(colors: EditorDesignPalette.chromeColors(dark: dark).mapValues { LoomTheme.rgb($0.hex, CGFloat($0.alpha)) }, isDark: dark)
     }
